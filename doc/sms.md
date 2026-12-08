@@ -76,7 +76,8 @@ func main() {
 SDK 内部会自动生成签名，签名算法为：
 
 ```
-sign = MD5(Token + timestamp)
+canonical = "v2|len(name):name|len(ts):ts|len(phone):phone|len(quhao):quhao|len(text):text"
+sign = hex(HMAC-SHA256(Token, canonical))
 ```
 
-其中 `timestamp` 为 Unix 时间戳，参数通过 POST form-data 方式发送至 `/v1/sms/single/push`。
+其中 `timestamp`/`ts` 为 Unix 秒级时间戳，允许 5 分钟时间窗；同一签名请求在窗口内只能使用一次。`phone`、`quhao`、`text` 必须与实际发送值一致，参数通过 POST form-data 方式发送至 `/v1/sms/single/push`。旧版 `MD5(Token+ts)` 仅在服务端显式设置 `AOSS_SMS_ALLOW_LEGACY_SIGN=1` 的迁移期可用。
