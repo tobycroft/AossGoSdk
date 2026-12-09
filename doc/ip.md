@@ -151,6 +151,9 @@ default:
 
 ## 结合验证码的完整示例
 
+> V1 验证码下线后，IP 授权统一走 V3：生成与校验验证码时把 `ident` 设为客户端 IP，
+> 校验成功后服务端会为该 IP 记录 1 小时授权，再调用 `IpRangeAuth()` 即可放行。
+
 ```go
 package main
 
@@ -166,7 +169,7 @@ func main() {
         Token: "your-project-token",
     }
 
-    captcha := &AossGoSdk.Captcha{Token: "your-project-token"}
+    captcha := AossGoSdk.NewV3Captcha("your-v3-secret", "")
 
     clientIP := "192.168.1.1"
 
@@ -178,16 +181,24 @@ func main() {
     }
 
     if code == -103 {
-        // 需要验证码
-        fmt.Println("检测到异常 IP，需要验证码验证")
+        // 需要验证码：ident 传入客户端 IP
+        if _, err := captcha.Number(clientIP, AossGoSdk.V3CaptchaOptions{}); err != nil {
+            fmt.Println("生成验证码失败:", err)
+            return
+        }
 
         // 验证用户输入的验证码
-        err := captcha.Check("session_id", "user_input_code")
-        if err != nil {
+        if err := captcha.Check(clientIP, "user_input_code", AossGoSdk.V3CaptchaOptions{}); err != nil {
             fmt.Println("验证码错误:", err)
             return
         }
-        fmt.Println("验证码通过")
+
+        // 校验通过后重新判定 IP 授权
+        code, err = ipChecker.IpRangeCaptcha("中国", []any{"广东", "北京"}, clientIP)
+        if err != nil || code != 0 {
+            fmt.Println("IP 验证未通过:", code, err)
+            return
+        }
     }
 
     fmt.Println("IP 验证通过，继续业务逻辑")
