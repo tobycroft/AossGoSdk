@@ -13,7 +13,7 @@ import (
 
 // V3 开放接口（AOSSTP8 /v3/file/token/*）Go 客户端
 //
-// 功能与旧版文件上传临时凭证（File，/v2/file/token/*）一致：
+// 覆盖能力：
 //   - GetUploadToken           换取一次性上传 token
 //   - GetUploadUrl             换取一次性 token + 完整上传地址
 //   - GetUploadHashUrl         换取 hash 模式上传地址（上传后仅返回 md5）
@@ -27,16 +27,51 @@ import (
 // 地址口径：Url / FileUrl 均为 /attachment 或 /file 虚拟地址，不暴露真实落盘路径；
 // hash 查询默认给 attachment 永久地址，带 ttl 或调 GetTempUrl 时 FileUrl 为 file 临时地址。
 //
-// 鉴权改为 V3 凭证信封（见 v3_envelope.go）：请求头 X-Aoss-Ts / X-Aoss-Kid / X-Aoss-Auth，
+// 鉴权使用 V3 凭证信封（见 v3_envelope.go）：请求头 X-Aoss-Ts / X-Aoss-Kid / X-Aoss-Auth，
 // Secret 永不明文传输。存储由后台「存储管理 V3 → 存储项目」授权的 Bucket 决定：
-//   - 不指定 bucket：使用该项目设定的默认 Bucket（兼容旧版调用）；
+//   - 不指定 bucket：使用该项目设定的默认 Bucket；
 //   - 指定 bucket：必须是该项目已授权的 Bucket（按 Bucket 名称），否则签发接口返回 403。
 //
-// 前端直传阶段沿用一次性 token（upload_url），与 V2 行为一致——直传请求无法携带
+// 前端直传阶段沿用一次性 token（upload_url）——直传请求无法携带
 // 自定义鉴权头，也不能把 secret 交给前端；信封鉴权发生在签发 token 的环节。
 //
 // 响应统一为 {code,data,echo}，code=0 时返回 data，否则返回 echo 作为 error。
-// 响应结构与旧版 File 客户端复用（FileData / FileUrlData / FileHashData）。
+
+// FileData 是签发上传 token 的返回结构。
+type FileData struct {
+	Token     string `json:"token"`
+	ExpiredAt string `json:"expired_at"`
+}
+
+// FileUrlData 是签发上传地址的返回结构。
+type FileUrlData struct {
+	Token     string `json:"token"`
+	ExpiredAt string `json:"expired_at"`
+	Url       string `json:"url"`
+	UploadUrl string `json:"upload_url"`
+}
+
+// FileHashData 是文件完整信息（含秒传与临时地址字段）。
+type FileHashData struct {
+	Src         string  `json:"src"`
+	Url         string  `json:"url"`
+	Surl        string  `json:"surl"`
+	Name        string  `json:"name"`
+	Mime        string  `json:"mime"`
+	Path        string  `json:"path"`
+	Ext         string  `json:"ext"`
+	Size        int64   `json:"size"`
+	Md5         string  `json:"md5"`
+	Sha1        string  `json:"sha1"`
+	Width       int64   `json:"width"`
+	Height      int64   `json:"height"`
+	Duration    float64 `json:"duration"`
+	DurationStr string  `json:"duration_str"`
+	Bitrate     float64 `json:"bitrate"`
+	// V3 分发地址：默认与 Url 同为 attachment 永久地址；带 ttl 查询时为 file 临时地址
+	FileUrl       string `json:"file_url"`
+	FileExpiredAt int64  `json:"file_expired_at"`
+}
 
 // V3File V3 文件上传客户端。零值可直接用，BaseUrl 为空时回退 SDK 公用地址 conf.go:baseUrl。
 type V3File struct {
