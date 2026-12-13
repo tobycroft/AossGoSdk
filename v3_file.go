@@ -20,6 +20,7 @@ import (
 //   - CheckMd5                  秒传前置：按 md5 查系统内是否已有文件（跨项目）
 //   - PrepareUpload/PrepareUploadByMd5 命中直接返回 path，未命中返回标准上传地址
 //   - GetUploadedFileUrlByHash 按 md5 查询文件完整信息（当前 Bucket 分组）
+//   - BatchGetUploadedFileUrlByHash 批量按 md5 查询多个 Bucket 的多个文件（v1.34.0+）
 //   - GetTempUrl/GetTempUrlWithBucket 按 md5 签发客户端指定 ttl 的临时地址（v1.31.0+）
 //   - Delete / Restore          软删（移入 upload/recycle/YYYYMMDD/）与恢复
 //
@@ -328,6 +329,91 @@ func (self *V3File) GetUploadedFileUrlByHash(hash string, ttl ...int) (FileHashD
 		return FileHashData{}, err
 	}
 	return out, nil
+}
+
+// V3HashQuery 批量按 md5 查询的单个目标。Bucket 留空走项目默认 Bucket，
+// TTL>0 时该项返回有效期 TTL 秒的临时地址，TTL=0 返回 attachment 永久地址。
+type V3HashQuery struct {
+	Md5    string
+	Bucket string
+	TTL    int
+}
+
+// V3HashQueryResult 批量查询的单条结果。Exists=false 时 File 为零值，
+// Error 说明该项失败原因（无效 md5、Bucket 未授权等），不影响同批其它项。
+type V3HashQueryResult struct {
+	Md5    string
+	Bucket string
+	TTL    int64
+	Exists bool
+	Error  string
+	File   FileHashData
+}
+
+// v3HashQueryBatchData 批量查询响应包，items 顺序与服务端一致。
+type v3HashQueryBatchData struct {
+	Total  int `json:"total"`
+	Exists int `json:"exists"`
+	Items  []struct {
+		Md5    string       `json:"md5"`
+		Bucket string       `json:"bucket"`
+		TTL    int64        `json:"ttl"`
+		Exists bool         `json:"exists"`
+		Error  string       `json:"error"`
+		File   FileHashData `json:"file"`
+	} `json:"items"`
+}
+
+// BatchGetUploadedFileUrlByHash 批量按 md5 查询文件信息 POST /v3/file/token/md5_batch（v1.34.0+）。
+// 一次请求可查多个 Bucket、多个 md5，未命中的项返回 Exists=false 而不是 error。
+func (self *V3File) BatchGetUploadedFileUrlByHash(queries []V3HashQuery) ([]V3HashQueryResult, error) {
+	if len(queries) == 0 {
+		return nil, errors.New("需要至少一个md5")
+	}
+	items := make([]map[string]any, 0, len(queries))
+	for _, query := range queries {
+		md5 := strings.ToLower(strings.TrimSpace(query.Md5))
+		if md5 == "" {
+			return nil, errors.New("需要md5字段")
+		}
+		item := map[string]any{"md5": md5}
+		if query.Bucket != "" {
+			item["bucket"] = query.Bucket
+		}
+		if query.TTL > 0 {
+			item["ttl"] = query.TTL
+		}
+		items = append(items, item)
+	}
+	raw, err := sonic.Marshal(items)
+	if err != nil {
+		return nil, err
+	}
+	data, err := self.callToken("/v3/file/token/md5_batch", map[string]any{"items": string(raw)})
+	if err != nil {
+		return nil, err
+	}
+	var out v3HashQueryBatchData
+	if err := decodeData(data, &out); err != nil {
+		return nil, err
+	}
+	results := make([]V3HashQueryResult, 0, len(out.Items))
+	for _, item := range out.Items {
+		results = append(results, V3HashQueryResult{
+			Md5: item.Md5, Bucket: item.Bucket, TTL: item.TTL,
+			Exists: item.Exists, Error: item.Error, File: item.File,
+		})
+	}
+	return results, nil
+}
+
+// BatchGetUploadedFileUrlByHashes 同 Bucket、同 ttl 的批量查询快捷方式。
+func (self *V3File) BatchGetUploadedFileUrlByHashes(md5s []string, ttl int, bucket string) ([]V3HashQueryResult, error) {
+	queries := make([]V3HashQuery, 0, len(md5s))
+	for _, md5 := range md5s {
+		queries = append(queries, V3HashQuery{Md5: md5, Bucket: bucket, TTL: ttl})
+	}
+	return self.BatchGetUploadedFileUrlByHash(queries)
 }
 
 // V3TempUrlData 临时地址签发结果 POST /v3/file/token/temp_url（AOSSTP8 v2.8.0+）。
