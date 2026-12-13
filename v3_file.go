@@ -20,7 +20,7 @@ import (
 //   - CheckMd5                  秒传前置：按 md5 查系统内是否已有文件（跨项目）
 //   - PrepareUpload/PrepareUploadByMd5 命中直接返回 path，未命中返回标准上传地址
 //   - GetUploadedFileUrlByHash 按 md5 查询文件完整信息（当前 Bucket 分组）
-//   - GetTempUrl               按 md5/hash 签发客户端指定 ttl 的临时地址（v1.31.0+）
+//   - GetTempUrl/GetTempUrlWithBucket 按 md5 签发客户端指定 ttl 的临时地址（v1.31.0+）
 //   - Delete / Restore          软删（移入 upload/recycle/YYYYMMDD/）与恢复
 //
 // 地址口径：Url / FileUrl 均为 /attachment 或 /file 虚拟地址，不暴露真实落盘路径；
@@ -341,11 +341,24 @@ type V3TempUrlData struct {
 	ExpiredAt int64  `json:"expired_at"`
 }
 
-// GetTempUrl 按 md5/hash 签发临时地址 POST /v3/file/token/temp_url。
+// GetTempUrl 按 md5 签发临时地址 POST /v3/file/token/temp_url，走项目默认 Bucket。
 // ttl 为有效期秒数（1~服务端 max_ttl，默认上限 604800）；<=0 时不带该字段，用服务端默认值。
+// hash 只接受 32 位 md5，不接受 ao_attachment.id；文件不在默认 Bucket 时服务端返回
+// 404「未找到文件，或文件不属于当前 Bucket」，需改用 GetTempUrlWithBucket。
 // 远程 Bucket 不支持临时分发，服务端返回 error。
 func (self *V3File) GetTempUrl(hash string, ttl int) (V3TempUrlData, error) {
-	post := map[string]any{"hash": hash}
+	return self.getTempUrl(hash, ttl, "")
+}
+
+// GetTempUrlWithBucket 指定文件所属 Bucket（该项目已授权的 Bucket 名称）签发临时地址。
+// 默认 Bucket 之外的文件（例如头像桶）必须显式传 bucket，否则服务端按默认 Bucket 查不到而 404。
+func (self *V3File) GetTempUrlWithBucket(hash string, ttl int, bucket string) (V3TempUrlData, error) {
+	return self.getTempUrl(hash, ttl, bucket)
+}
+
+func (self *V3File) getTempUrl(hash string, ttl int, bucket string) (V3TempUrlData, error) {
+	post := v3BucketPost(bucket)
+	post["hash"] = hash
 	if ttl > 0 {
 		post["ttl"] = ttl
 	}
