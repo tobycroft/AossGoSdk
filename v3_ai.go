@@ -14,6 +14,8 @@ import (
 //
 // 结构化字段（messages/tools/input/thinking 等）按服务端约定以
 // JSON 字符串提交；响应统一为 {code,data,echo}，code=0 时 data 为上游原样响应。
+//
+// 模型由接口决定，调用方不传 model：文本接口走 Agnes text_model，生图接口走 image_model。
 
 // V3Ai V3 AI 客户端。零值可直接用，BaseUrl 为空时回退 SDK 公用地址 conf.go:baseUrl。
 type V3Ai struct {
@@ -71,8 +73,9 @@ func jsonString(v any) (string, error) {
 
 // ChatCompletions 对话补全 POST /v3/ai/chat/completions。
 //
-// messages 可为 []map[string]any 等结构，options 支持 model/temperature/
+// messages 可为 []map[string]any 等结构，options 支持 temperature/
 // max_tokens/top_p/stream/tools/tool_choice/chat_template_kwargs（推理开关）。
+// 模型固定走服务端 text_model，无需传 model。
 // 推理（OpenAI 格式）：options["chat_template_kwargs"]=map[string]any{"enable_thinking":true}
 func (self *V3Ai) ChatCompletions(messages any, options map[string]any) (any, error) {
 	msgs, err := jsonString(messages)
@@ -81,7 +84,7 @@ func (self *V3Ai) ChatCompletions(messages any, options map[string]any) (any, er
 	}
 	post := map[string]any{"messages": msgs}
 	copyOptions(post, options,
-		"model", "temperature", "max_tokens", "top_p", "stream", "tool_choice")
+		"temperature", "max_tokens", "top_p", "stream", "tool_choice")
 	for _, k := range []string{"tools", "chat_template_kwargs"} {
 		if v, ok := options[k]; ok {
 			s, err := jsonString(v)
@@ -96,6 +99,7 @@ func (self *V3Ai) ChatCompletions(messages any, options map[string]any) (any, er
 
 // Responses Responses API POST /v3/ai/responses/index。
 // input 可为字符串或结构化消息；推理开关走 chat_template_kwargs（OpenAI 格式）。
+// 模型固定走服务端 text_model，无需传 model。
 func (self *V3Ai) Responses(input any, options map[string]any) (any, error) {
 	in, err := jsonString(input)
 	if err != nil {
@@ -103,7 +107,7 @@ func (self *V3Ai) Responses(input any, options map[string]any) (any, error) {
 	}
 	post := map[string]any{"input": in}
 	copyOptions(post, options,
-		"model", "instructions", "temperature", "max_output_tokens", "top_p", "stream")
+		"instructions", "temperature", "max_output_tokens", "top_p", "stream")
 	if v, ok := options["chat_template_kwargs"]; ok {
 		s, err := jsonString(v)
 		if err != nil {
@@ -116,6 +120,7 @@ func (self *V3Ai) Responses(input any, options map[string]any) (any, error) {
 
 // Messages Messages API（Anthropic-compatible）POST /v3/ai/messages/index。
 // 推理开关按 Anthropic 格式走 thinking={"type":"enabled","budget_tokens":2048}。
+// 模型固定走服务端 text_model，无需传 model。
 func (self *V3Ai) Messages(messages any, options map[string]any) (any, error) {
 	msgs, err := jsonString(messages)
 	if err != nil {
@@ -123,7 +128,7 @@ func (self *V3Ai) Messages(messages any, options map[string]any) (any, error) {
 	}
 	post := map[string]any{"messages": msgs}
 	copyOptions(post, options,
-		"model", "system", "temperature", "max_tokens", "top_p", "stream")
+		"system", "temperature", "max_tokens", "top_p", "stream")
 	for _, k := range []string{"thinking", "chat_template_kwargs"} {
 		if v, ok := options[k]; ok {
 			s, err := jsonString(v)
@@ -184,7 +189,7 @@ func (r ImageTaskRet) ImageURL() string {
 // imagePost 把生图参数转成 V3 表单。结构化字段编码为 JSON 字符串。
 func imagePost(prompt string, options map[string]any) map[string]any {
 	post := map[string]any{"prompt": prompt}
-	copyOptions(post, options, "size", "ratio", "model", "model_type")
+	copyOptions(post, options, "size", "ratio")
 	for _, key := range []string{"image", "extra_body"} {
 		if v, ok := options[key]; ok {
 			if s, err := jsonString(v); err == nil {
@@ -206,9 +211,9 @@ func imagePost(prompt string, options map[string]any) map[string]any {
 
 // ImageGenerations 提交异步图片生成任务 POST /v3/ai/images/generations。
 //
-// prompt 必填；options 支持 size(1K-4K)/ratio/model/model_type(text|image,默认 image)/
+// prompt 必填；options 支持 size(1K-4K)/ratio/
 // image([]string 图生图/多图合成输入)/extra_body(map[string]any)/return_base64(bool)/
-// response_format(url|b64_json)。model_type 决定用 Agnes 的 text_model 还是 image_model。
+// response_format(url|b64_json)。模型固定走服务端 image_model，无需传 model/model_type。
 // 提交立即返回 pending 任务，结果由 ImageTask 轮询。
 func (self *V3Ai) ImageGenerations(prompt string, options map[string]any) (ImageGenerateRet, error) {
 	var ret ImageGenerateRet
