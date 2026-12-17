@@ -184,7 +184,7 @@ func (r ImageTaskRet) ImageURL() string {
 // imagePost 把生图参数转成 V3 表单。结构化字段编码为 JSON 字符串。
 func imagePost(prompt string, options map[string]any) map[string]any {
 	post := map[string]any{"prompt": prompt}
-	copyOptions(post, options, "size", "ratio", "model")
+	copyOptions(post, options, "size", "ratio", "model", "model_type")
 	for _, key := range []string{"image", "extra_body"} {
 		if v, ok := options[key]; ok {
 			if s, err := jsonString(v); err == nil {
@@ -206,8 +206,9 @@ func imagePost(prompt string, options map[string]any) map[string]any {
 
 // ImageGenerations 提交异步图片生成任务 POST /v3/ai/images/generations。
 //
-// prompt 必填；options 支持 size(1K-4K)/ratio/model/image([]string 图生图/多图合成输入)/
-// extra_body(map[string]any)/return_base64(bool)/response_format(url|b64_json)。
+// prompt 必填；options 支持 size(1K-4K)/ratio/model/model_type(text|image,默认 image)/
+// image([]string 图生图/多图合成输入)/extra_body(map[string]any)/return_base64(bool)/
+// response_format(url|b64_json)。model_type 决定用 Agnes 的 text_model 还是 image_model。
 // 提交立即返回 pending 任务，结果由 ImageTask 轮询。
 func (self *V3Ai) ImageGenerations(prompt string, options map[string]any) (ImageGenerateRet, error) {
 	var ret ImageGenerateRet
