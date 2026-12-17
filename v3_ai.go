@@ -144,3 +144,83 @@ func copyOptions(dst, src map[string]any, keys ...string) {
 		}
 	}
 }
+
+// ImageGenerateRet 提交生图任务的返回。
+type ImageGenerateRet struct {
+	TaskID string `json:"task_id"`
+	Status string `json:"status"`
+	ID     int64  `json:"id"`
+}
+
+// ImageTaskRet 生图任务查询结果。
+// 任务 completed 时 Image / FileURL 为 image 站 /file/ 临时地址。
+type ImageTaskRet struct {
+	TaskID    string `json:"task_id"`
+	Status    string `json:"status"`
+	Prompt    string `json:"prompt"`
+	Size      string `json:"size"`
+	Ratio     string `json:"ratio"`
+	Model     string `json:"model"`
+	Error     string `json:"error"`
+	Image     string `json:"image"`
+	FileURL   string `json:"file_url"`
+	ExpiresIn int64  `json:"expires_in"`
+	ExpiredAt int64  `json:"expired_at"`
+}
+
+// IsDone 任务是否完成且已拿到图片临时地址。
+func (r ImageTaskRet) IsDone() bool {
+	return r.Status == "completed" && (r.Image != "" || r.FileURL != "")
+}
+
+// ImageURL 返回可用于展示的 /file/ 临时地址（优先 file_url）。
+func (r ImageTaskRet) ImageURL() string {
+	if r.FileURL != "" {
+		return r.FileURL
+	}
+	return r.Image
+}
+
+// ImageGenerations 提交图片生成任务 POST /v3/ai/images/generations。
+//
+// prompt 必填；options 支持 size(1K-4K)/ratio/model/image([]string 图生图输入)/
+// extra_body(map[string]any)。提交立即返回 pending 任务，结果由 ImageTask 轮询。
+func (self *V3Ai) ImageGenerations(prompt string, options map[string]any) (ImageGenerateRet, error) {
+	var ret ImageGenerateRet
+	post := map[string]any{"prompt": prompt}
+	copyOptions(post, options, "size", "ratio", "model")
+	for _, key := range []string{"image", "extra_body"} {
+		if v, ok := options[key]; ok {
+			s, err := jsonString(v)
+			if err != nil {
+				return ret, err
+			}
+			post[key] = s
+		}
+	}
+	data, err := self.call("/v3/ai/images/generations", post)
+	if err != nil {
+		return ret, err
+	}
+	raw, err := sonic.Marshal(data)
+	if err != nil {
+		return ret, err
+	}
+	err = sonic.Unmarshal(raw, &ret)
+	return ret, err
+}
+
+// ImageTask 查询生图任务 POST /v3/ai/images/task。
+func (self *V3Ai) ImageTask(taskID string) (ImageTaskRet, error) {
+	var ret ImageTaskRet
+	data, err := self.call("/v3/ai/images/task", map[string]any{"task_id": taskID})
+	if err != nil {
+		return ret, err
+	}
+	raw, err := sonic.Marshal(data)
+	if err != nil {
+		return ret, err
+	}
+	err = sonic.Unmarshal(raw, &ret)
+	return ret, err
+}
