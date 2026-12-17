@@ -181,24 +181,54 @@ func (r ImageTaskRet) ImageURL() string {
 	return r.Image
 }
 
-// ImageGenerations 提交图片生成任务 POST /v3/ai/images/generations。
-//
-// prompt 必填；options 支持 size(1K-4K)/ratio/model/image([]string 图生图输入)/
-// extra_body(map[string]any)。提交立即返回 pending 任务，结果由 ImageTask 轮询。
-func (self *V3Ai) ImageGenerations(prompt string, options map[string]any) (ImageGenerateRet, error) {
-	var ret ImageGenerateRet
+// imagePost 把生图参数转成 V3 表单。结构化字段编码为 JSON 字符串。
+func imagePost(prompt string, options map[string]any) map[string]any {
 	post := map[string]any{"prompt": prompt}
 	copyOptions(post, options, "size", "ratio", "model")
 	for _, key := range []string{"image", "extra_body"} {
 		if v, ok := options[key]; ok {
-			s, err := jsonString(v)
-			if err != nil {
-				return ret, err
+			if s, err := jsonString(v); err == nil {
+				post[key] = s
 			}
-			post[key] = s
 		}
 	}
-	data, err := self.call("/v3/ai/images/generations", post)
+	// 输出控制：文生图 Base64 用 return_base64；图生图 Base64 用 response_format=b64_json。
+	if v, ok := options["return_base64"]; ok {
+		if flag, ok := v.(bool); ok && flag {
+			post["return_base64"] = "true"
+		} else {
+			post["return_base64"] = v
+		}
+	}
+	copyOptions(post, options, "response_format")
+	return post
+}
+
+// ImageGenerations 提交异步图片生成任务 POST /v3/ai/images/generations。
+//
+// prompt 必填；options 支持 size(1K-4K)/ratio/model/image([]string 图生图/多图合成输入)/
+// extra_body(map[string]any)/return_base64(bool)/response_format(url|b64_json)。
+// 提交立即返回 pending 任务，结果由 ImageTask 轮询。
+func (self *V3Ai) ImageGenerations(prompt string, options map[string]any) (ImageGenerateRet, error) {
+	var ret ImageGenerateRet
+	data, err := self.call("/v3/ai/images/generations", imagePost(prompt, options))
+	if err != nil {
+		return ret, err
+	}
+	raw, err := sonic.Marshal(data)
+	if err != nil {
+		return ret, err
+	}
+	err = sonic.Unmarshal(raw, &ret)
+	return ret, err
+}
+
+// ImageGenerate 同步生成图片 POST /v3/ai/images/generate。
+// 阻塞到 Agnes 返回并入库，直接返回 /file/ 临时地址（用 ImageURL() 取）。
+// options 同 ImageGenerations。
+func (self *V3Ai) ImageGenerate(prompt string, options map[string]any) (ImageTaskRet, error) {
+	var ret ImageTaskRet
+	data, err := self.call("/v3/ai/images/generate", imagePost(prompt, options))
 	if err != nil {
 		return ret, err
 	}
