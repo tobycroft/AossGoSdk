@@ -157,20 +157,33 @@ type ImageGenerateRet struct {
 	ID     int64  `json:"id"`
 }
 
+// ImageAttachment 生图完成后落库的附件元信息。Md5 是文件真实 md5，
+// 可用于 /v3/file/token/md5_batch 重新签发临时地址（/file/ code 里的第三段不是 md5）。
+type ImageAttachment struct {
+	ID     int64  `json:"id"`
+	Md5    string `json:"md5"`
+	Ext    string `json:"ext"`
+	Mime   string `json:"mime"`
+	Size   int64  `json:"size"`
+	Width  int64  `json:"width"`
+	Height int64  `json:"height"`
+}
+
 // ImageTaskRet 生图任务查询结果。
 // 任务 completed 时 Image / FileURL 为 image 站 /file/ 临时地址。
 type ImageTaskRet struct {
-	TaskID    string `json:"task_id"`
-	Status    string `json:"status"`
-	Prompt    string `json:"prompt"`
-	Size      string `json:"size"`
-	Ratio     string `json:"ratio"`
-	Model     string `json:"model"`
-	Error     string `json:"error"`
-	Image     string `json:"image"`
-	FileURL   string `json:"file_url"`
-	ExpiresIn int64  `json:"expires_in"`
-	ExpiredAt int64  `json:"expired_at"`
+	TaskID     string          `json:"task_id"`
+	Status     string          `json:"status"`
+	Prompt     string          `json:"prompt"`
+	Size       string          `json:"size"`
+	Ratio      string          `json:"ratio"`
+	Model      string          `json:"model"`
+	Error      string          `json:"error"`
+	Image      string          `json:"image"`
+	FileURL    string          `json:"file_url"`
+	ExpiresIn  int64           `json:"expires_in"`
+	ExpiredAt  int64           `json:"expired_at"`
+	Attachment ImageAttachment `json:"attachment"`
 }
 
 // IsDone 任务是否完成且已拿到图片临时地址。
