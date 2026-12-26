@@ -3,7 +3,9 @@ package AossGoSdk
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/gif"
 	"image/png"
@@ -99,9 +101,9 @@ type V3ClickPoint struct {
 }
 
 type v3CaptchaRet struct {
-	Code int64         `json:"code"`
-	Data V3CaptchaData `json:"data"`
-	Echo string        `json:"echo"`
+	Code int64           `json:"code"`
+	Data json.RawMessage `json:"data"`
+	Echo string          `json:"echo"`
 }
 
 func (self *V3Captcha) base() string {
@@ -118,9 +120,22 @@ func (self *V3Captcha) call(path string, post map[string]any) (V3CaptchaData, er
 		return V3CaptchaData{}, err
 	}
 	if resp.Code != 0 {
-		return V3CaptchaData{}, errors.New(resp.Echo)
+		if resp.Echo != "" {
+			return V3CaptchaData{}, errors.New(resp.Echo)
+		}
+		return V3CaptchaData{}, fmt.Errorf("验证码接口错误: code %d", resp.Code)
 	}
-	return resp.Data, nil
+	// 服务端成功响应中 data 可能是空数组（如 verify）或 null，按空数据返回；
+	// 先判断 code 再解析 data，避免错误响应里的 data: [] 掩盖真实 echo。
+	trimmed := bytes.TrimSpace(resp.Data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || bytes.Equal(trimmed, []byte("[]")) {
+		return V3CaptchaData{}, nil
+	}
+	var data V3CaptchaData
+	if err := sonic.Unmarshal(trimmed, &data); err != nil {
+		return V3CaptchaData{}, err
+	}
+	return data, nil
 }
 
 func (options V3CaptchaOptions) post(ident, kind string) (map[string]any, error) {
